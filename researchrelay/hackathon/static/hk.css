@@ -181,7 +181,7 @@ legend { padding: 0; margin-bottom: 6px; }
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 9; }
 .ring .track { stroke: var(--surface-3); }
-.ring .fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .5s ease; }
+.ring .fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 1.1s cubic-bezier(.2, .8, .2, 1) .15s; }
 .ring .ring-label { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 750; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 
 /* ---------------- tabs and navigation ---------------- */
@@ -239,6 +239,9 @@ input.search { width: min(260px, 100%); }
 .plan-item .num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; background: var(--surface-2); color: var(--muted); flex: none; }
 .plan-item.done .num { background: var(--ok); color: #fff; }
 .plan-item.active .num { background: var(--accent); color: var(--accent-ink); }
+.plan-item.enter { animation: rise .4s ease both; animation-delay: calc(var(--i, 0) * 45ms); }
+.plan-item.done .num svg { animation: pop .45s ease both; animation-delay: calc(var(--i, 0) * 45ms + .2s); }
+.plan-tags { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
 /* schedule stepper */
 .steps { list-style: none; margin: 0; padding: 0; }
@@ -286,11 +289,29 @@ input.search { width: min(260px, 100%); }
 .lesson-nav button:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .lesson-nav button.seen { color: var(--text); }
 .lesson-nav button[aria-current=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.lesson-nav button { display: inline-flex; align-items: center; gap: 5px; }
+.lesson-nav button .icon { color: var(--accent); width: .9em; height: .9em; }
+.lesson-nav button[aria-current=true] .icon { color: inherit; }
 .segments { display: flex; gap: 4px; }
-.segments > span { flex: 1; height: 5px; border-radius: 999px; background: var(--surface-3); }
-.segments > span.on { background: var(--accent); }
+.segments > span { position: relative; flex: 1; height: 5px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.segments > span.on::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); }
+.segments > span.now::after { animation: grow-x .55s ease both; transform-origin: left center; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+.lesson-body.enter-next { animation: from-right .38s cubic-bezier(.2, .8, .2, 1) both; }
+.lesson-body.enter-prev { animation: from-left .38s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes from-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-28px); } }
 .checkpoint { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-top: 18px; background: var(--surface-2); }
 .checkpoint.passed { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
+.checkpoint.just-passed { animation: glow-ok 1.1s ease; }
+.checkpoint.just-failed { animation: shake .45s ease; }
+@keyframes glow-ok { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); transform: scale(1); } 25% { transform: scale(1.015); }
+  100% { box-shadow: 0 0 0 16px transparent; transform: scale(1); } }
+.complete-banner { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 16px 18px; border-radius: var(--radius);
+  background: linear-gradient(120deg, var(--ok-soft), var(--accent-soft)); animation: pop .55s ease both; }
+.complete-banner .trophy { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--ok); color: #fff; flex: none; }
+.complete-banner .trophy .icon { width: 24px; height: 24px; }
+.complete-banner h2 { margin: 0; }
 .checkpoint > * + * { margin-top: 10px; }
 .lesson-footer { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--border); }
 .next-lesson { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--accent-soft); border-radius: var(--radius); padding: 16px 18px; }
@@ -366,6 +387,8 @@ input.search { width: min(260px, 100%); }
   animation: rise .2s ease; pointer-events: auto; }
 .toast.err { background: var(--err); color: #fff; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(3px); } }
 dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 0; width: min(760px, 94vw); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: rgba(8, 20, 18, .55); backdrop-filter: blur(2px); }
 dialog .dialog-body { padding: 22px; max-height: 76vh; overflow-y: auto; }
@@ -399,4 +422,10 @@ dialog .dialog-actions { padding: 12px 22px; border-top: 1px solid var(--border)
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* People who ask for less motion get end states without the movement. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

@@ -1,10 +1,13 @@
 """Storage, secrets, curriculum, schedule and the job queue."""
+import json
 import os
+from pathlib import Path
+import re
 import stat
 
 import pytest
 
-from researchrelay.hackathon import curriculum, schedule
+from researchrelay.hackathon import curriculum, schedule, visuals
 from researchrelay.hackathon.jobs import Retry, Scheduler, claim, drain, enqueue, run_one, HANDLERS
 from researchrelay.hackathon.security import SecretBox, allow, normalize_code, random_code
 from researchrelay.hackathon.store import MIGRATIONS, Store
@@ -88,6 +91,73 @@ def test_module_parser_keeps_fenced_headings_and_rejects_bad_modules():
                             (text.replace('title: Demo', 'title: Demo\nsurprise: 1'), 'Unknown front matter')]:
         with pytest.raises(curriculum.ModuleError, match=message):
             curriculum.parse_module(broken)
+
+
+VISUAL_LESSON = """---
+id: visual-lesson
+title: Visuals
+---
+## Sort it
+Before.
+
+```visual sort
+title: Which is which?
+buckets: [Tool, Resource]
+items:
+  - {text: create_issue, bucket: Tool, why: The model calls it.}
+  - {text: 'file:///a.md', bucket: Resource}
+```
+
+```python
+print("plain code stays code")
+```
+"""
+
+
+def test_visual_blocks_compile_for_the_browser_and_describe_themselves_to_the_tutor():
+    module = curriculum.parse_module(VISUAL_LESSON)
+    section = module.sections[0]
+    assert section.visuals == 1 and module.card()['visuals'] == 1
+    view = module.public()['sections'][0]['body']
+    lines = view.split('\n')
+    start = lines.index('```visual sort')
+    options = json.loads(lines[start+1])  # one line of JSON between the fences
+    assert lines[start+2] == '```'
+    assert options['title'] == 'Which is which?' and options['items'][1] == {'text': 'file:///a.md', 'bucket': 'Resource', 'why': ''}
+    assert '```python' in view and 'plain code stays code' in view
+    assert 'buckets:' not in section.text and '[Interactive visual, "Which is which?": Learners sort 2 cards into: Tool, Resource.]' in section.text
+    assert 'buckets:' in section.body  # offline tutoring and retrieval keep the authored text, which skips fenced blocks
+
+
+def test_visual_blocks_report_mistakes_when_the_lesson_is_saved():
+    def broken(block):
+        return VISUAL_LESSON.replace(VISUAL_LESSON[VISUAL_LESSON.index('```visual'):VISUAL_LESSON.index('```python')], block + '\n\n')
+    cases = [
+        ('```visual spinner\n```', 'Unknown visual "spinner"'),
+        ('```visual sort\nbuckets: [a, b\n```', 'not valid YAML'),
+        ('```visual sort\nbuckets: [a, b]\nitems:\n  - {text: x, bucket: c}\n  - {text: y, bucket: a}\n```', r'items\[1\]\.bucket must be one of the buckets'),
+        ('```visual sort\nbuckets: [a, b]\nitems: []\nsurprise: 1\n```', 'unknown option surprise'),
+        ('```visual sequence\nactors: [A, B]\nsteps:\n  - {from: A, to: C, label: hi}\n```', r'steps\[1\]\.to must be one of the actors'),
+        ('```visual code-trace\ncode: "x = 1"\nsteps:\n  - {line: 3, note: n}\n```', 'within the 1 lines'),
+        ('```visual code-map\nleft: {code: abc}\nright: {code: xyz}\nlinks:\n  - {left: q, label: L}\n```', 'appears in the left code'),
+        ('```visual files\nfiles:\n  - {path: ../secret}\n```', 'relative path'),
+        ('```visual agent-loop\nsteps:\n  - {tool: t, result: r}\n```', 'last step must be the final answer'),
+    ]
+    for block, message in cases:
+        with pytest.raises(curriculum.ModuleError, match=f'Section 1: .*{message}'):
+            curriculum.parse_module(broken(block))
+
+
+def test_builtin_lessons_use_visuals_the_browser_knows():
+    script = (Path(curriculum.__file__).parent/'static'/'hk-visuals.js').read_text(encoding='utf-8')
+    block = script[script.index('Object.assign(HK.visuals, {'):].split('{', 1)[1].split('}', 1)[0]
+    registered = {entry.split(':')[0].strip().strip("'") for entry in block.split(',') if entry.strip()}
+    assert registered == set(visuals.VISUALS)
+    used = {name for module in curriculum.builtin_modules().values() for section in module.sections
+            for name in re.findall(r'^```visual ([a-z-]+)$', section.view, re.M)}
+    assert used == set(visuals.VISUALS)  # every visual appears in at least one built-in lesson
+    for module in curriculum.builtin_modules().values():  # every built-in section teaches with at least one visual
+        assert all(section.visuals for section in module.sections), (module.id, [s.visuals for s in module.sections])
 
 
 def test_offline_grading_and_plans():

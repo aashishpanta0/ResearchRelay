@@ -213,7 +213,7 @@ def tutor_reply(brain: Brain, ctx: dict) -> tuple[dict, str]:
         'lesson': None if not module else {
             'title': module.title, 'objectives': module.objectives, 'level': module.level,
             'section_titles': [s.title for s in module.sections],
-            'current_section': None if not section else {'number': section.index, 'title': section.title, 'text': clip(section.body, 6000)},
+            'current_section': None if not section else {'number': section.index, 'title': section.title, 'text': clip(section.text, 6000)},
             'checkpoints': [c.public() for c in module.checkpoints],
             'checkpoint_status': ctx.get('checkpoint_status', {}),
         },

@@ -50,6 +50,11 @@ checkpoints:
 
 A **large language model (LLM)** is a program trained on a huge amount of text. Given some input text, called the **prompt**, it predicts what text should come next, one small piece (a **token**, roughly three quarters of a word) at a time.
 
+
+```visual next-token
+caption: Real models choose from a vocabulary of about 100,000 tokens; this demo shows the top few.
+```
+
 That is all the model itself does. It does not:
 
 - run code, open files or browse the web,
@@ -74,11 +79,8 @@ It has four parts:
 3. **A loop**: call the model, run the tool it asked for, give it the result, and call it again.
 4. **A stopping condition**: the model says it is done, or a limit (steps, time, cost) is reached.
 
-```text
-goal ─► model ─► wants a tool? ── yes ─► run tool ─► result ─┐
-          ▲                                                   │
-          └───────────────────────────────────────────────────┘
-                         no ─► final answer (stop)
+```visual agent-loop
+caption: The model decides; your code acts. The loop repeats until the model stops asking for tools.
 ```
 
 The key difference from a chatbot is **who decides the steps**. A chatbot answers one message. An agent decides on its own which tools to use, in what order, and when to stop.
@@ -91,6 +93,26 @@ Goal: *"Is our documentation link to the install guide broken?"*
 2. The model asks to **fetch** the link on the first page. The fetch tool returns a 404 error.
 3. The model asks to **search** for where the install guide moved. It finds `docs/install.md`.
 4. The model answers: *"Yes. The link on the README points to /setup, which returns 404; the guide now lives at docs/install.md."* No more tool requests, so the loop stops.
+
+
+```visual agent-loop
+title: Watch the example run
+goal: Is our documentation link to the install guide broken?
+steps:
+  - tool: search_docs
+    input: install guide
+    result: 2 pages mention it
+    think: The model starts by finding where the install guide is linked.
+  - tool: fetch_url
+    input: /setup
+    result: 404 Not Found
+    think: It checks the link from the first page.
+  - tool: search_docs
+    input: install guide moved
+    result: Found docs/install.md
+    think: The link is broken, so it looks for where the guide went.
+  - answer: Yes. The README links to /setup, which returns 404; the guide now lives at docs/install.md.
+```
 
 Nobody wrote "search, then fetch, then search again" in advance. The model chose each step from what the previous one returned. That adaptivity is what you pay for with an agent.
 
@@ -105,6 +127,32 @@ Prefer simpler designs when you can:
 | One question, one answer | A single model call |
 | Steps are known and always the same | A **workflow**: your code calls the model at fixed points |
 | The path depends on what is found, and errors can be caught and fixed | An **agent** |
+
+
+```visual sort
+title: Single call, workflow or agent?
+prompt: Where does each task belong?
+buckets: [A single model call, A workflow, An agent]
+items:
+  - text: Translate one paragraph into French
+    bucket: A single model call
+    why: One input, one output, no steps to choose.
+  - text: Explain what an HTTP 404 error means
+    bucket: A single model call
+    why: A single question the model can answer directly.
+  - text: Every night, pull sales figures, total them and email the report
+    bucket: A workflow
+    why: The steps are known and never change, so fixed code is cheaper and easier to test.
+  - text: Tag each support ticket with one of five fixed categories
+    bucket: A workflow
+    why: The same step for every ticket; call the model at a fixed point.
+  - text: Find out why checkout fails in production, across logs and code
+    bucket: An agent
+    why: The next step depends on what each search turns up.
+  - text: Plan a trip within budget while flight and hotel prices change
+    bucket: An agent
+    why: It has to adapt as it discovers prices and availability.
+```
 
 A good rule: **start with the simplest thing that works**, and add autonomy only where fixed steps keep failing.
 

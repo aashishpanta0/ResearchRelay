@@ -32,6 +32,7 @@ A module file looks like::
     ## First section
     ...
 
+Sections may embed interactive visuals as ```visual <name> fenced blocks (see `visuals.py`).
 Built-in modules ship in `curriculum/`; organizers add their own from the console.
 """
 from __future__ import annotations
@@ -45,6 +46,7 @@ from typing import Any
 import yaml
 
 from .store import Store
+from .visuals import VisualError, compile_body
 
 LEVELS = ('beginner', 'intermediate', 'advanced')
 BUILTIN_ROOT = Path(__file__).parent/'curriculum'
@@ -81,7 +83,10 @@ class Checkpoint:
 class Section:
     index: int
     title: str
-    body: str
+    body: str  # as written: offline tutoring and retrieval skip its fenced blocks
+    view: str = ''  # for the browser: visual options as one line of JSON
+    text: str = ''  # for the model tutor: each visual replaced by a one-line description
+    visuals: int = 0
 
 
 @dataclass
@@ -107,11 +112,11 @@ class Module:
     def card(self) -> dict:
         return {'id': self.id, 'title': self.title, 'summary': self.summary, 'level': self.level,
                 'minutes': self.minutes, 'topics': self.topics, 'source': self.source,
-                'sections': len(self.sections), 'checkpoints': len(self.checkpoints)}
+                'sections': len(self.sections), 'checkpoints': len(self.checkpoints), 'visuals': sum(s.visuals for s in self.sections)}
 
     def public(self) -> dict:
         return dict(self.card(), objectives=self.objectives,
-                    sections=[{'index': s.index, 'title': s.title, 'body': s.body} for s in self.sections],
+                    sections=[{'index': s.index, 'title': s.title, 'body': s.view, 'visuals': s.visuals} for s in self.sections],
                     checkpoints=[c.public() for c in self.checkpoints])
 
 
@@ -154,7 +159,11 @@ def parse_module(text: str, source: str = 'custom') -> Module:
     for index, (heading, body) in enumerate(_split_sections(match[2]), start=1):
         if not heading.strip() or not body.strip():
             raise ModuleError(f'Section {index} needs a heading and some content')
-        sections.append(Section(index, heading.strip(), body.strip()))
+        try:
+            view, text, count = compile_body(body.strip())
+        except VisualError as error:
+            raise ModuleError(f'Section {index}: {error}') from None
+        sections.append(Section(index, heading.strip(), body.strip(), view, text, count))
     if not sections:
         raise ModuleError('Add at least one section starting with "## "')
     checkpoints = []
@@ -297,7 +306,7 @@ def plan_for(level: str, modules: list[Module]) -> list[dict]:
     for module in modules:
         optional = rank[module.level] < learner
         plan.append({'id': module.id, 'title': module.title, 'level': module.level, 'minutes': module.minutes,
-                     'recommended': not optional,
+                     'visuals': sum(s.visuals for s in module.sections), 'recommended': not optional,
                      'why': 'Optional review at your level' if optional else
                             ('A stretch: ask the tutor for background as you go' if rank[module.level] > learner else 'Core for you')})
     return plan

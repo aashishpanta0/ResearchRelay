@@ -56,6 +56,11 @@ Start small:
 3. For each task, define **how to check** the result.
 4. Run the set after every meaningful change (new prompt, new tool, new model) and track the pass rate, **cost** and **time**.
 
+
+```visual eval-runner
+caption: Simulated results. Each task passes with a fixed probability per prompt version, so watch how much single runs vary.
+```
+
 A small eval you actually run beats a big one you never finish.
 
 ## How to grade
@@ -65,6 +70,31 @@ A small eval you actually run beats a big one you never finish.
 | **Code checks** (tests pass, JSON validates, the right record changed) | Anything objective | Only checks what you thought to check |
 | **Model-graded** (a model scores the output against a rubric) | Tone, helpfulness, completeness | Use a clear rubric, ideally a different model, and spot-check its scores |
 | **Human review** | Final quality, subtle errors | Slow and expensive: use it to calibrate the others |
+
+
+```visual sort
+title: Which grader fits?
+buckets: [Code check, Model-graded, Human review]
+items:
+  - text: The output is valid JSON that matches the schema
+    bucket: Code check
+    why: Objective, so a few lines of code check it every time.
+  - text: The tests pass after the agent's fix
+    bucket: Code check
+    why: Run the tests rather than trusting the agent's claim.
+  - text: The reply is polite and answers every part of the question
+    bucket: Model-graded
+    why: Subjective but rubric-friendly; spot-check the grader.
+  - text: The summary covers the three key points in the rubric
+    bucket: Model-graded
+    why: A clear rubric lets a model score it consistently.
+  - text: Subtle legal mistakes in a contract summary
+    bucket: Human review
+    why: High stakes and subtle; it needs an expert.
+  - text: Whether the model grader's scores can be trusted
+    bucket: Human review
+    why: People spot-check the automated graders.
+```
 
 Also **trace** your agent: log every model call, tool call, argument and result. When an eval fails, the trace shows *where* the agent went wrong, whether a bad tool choice, a confusing tool result or a missing instruction.
 
@@ -84,6 +114,11 @@ There is no perfect filter. Defend in layers:
 - Require **human approval** for sensitive actions.
 - Watch traces for unexpected tool calls.
 
+
+```visual injection-defense
+caption: A simulation with made-up odds. Real attack success rates vary by model and prompt; the ordering of the defenses is the lesson.
+```
+
 ## Least privilege and approval
 
 Design as if the agent will sometimes be wrong or manipulated:
@@ -96,3 +131,28 @@ Design as if the agent will sometimes be wrong or manipulated:
 - **Validate outputs** before acting on them: check that the JSON matches a schema, IDs exist and amounts are within limits.
 
 A useful exercise for your hackathon project: list every tool your agent has, write down the worst thing a confused or manipulated agent could do with it, and add one safeguard for each.
+
+```visual sort
+title: Name the safeguard
+prompt: Each line is a safeguard someone added after asking "what is the worst this tool could do?" Which kind is it?
+buckets: [Least privilege, Sandboxing, Human approval, Budgets and limits, Output validation]
+items:
+  - text: The reporting agent's database user can only read
+    bucket: Least privilege
+    why: It cannot change data, even if it is tricked into trying.
+  - text: The GitHub token only works on one repository
+    bucket: Least privilege
+    why: A leaked or misused token reaches as little as possible.
+  - text: Generated code runs in a container with no access to production
+    bucket: Sandboxing
+    why: Mistakes stay inside the box.
+  - text: A person confirms every email before it goes to a customer
+    bucket: Human approval
+    why: Irreversible and visible to outsiders, so a person checks first.
+  - text: The run stops after 30 steps or $2, whichever comes first
+    bucket: Budgets and limits
+    why: A confused agent cannot loop or spend forever.
+  - text: A refund is paid only if the amount is under the limit and the order ID exists
+    bucket: Output validation
+    why: The agent's output is checked before anything acts on it.
+```

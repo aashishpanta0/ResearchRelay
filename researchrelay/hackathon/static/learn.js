@@ -2,7 +2,8 @@
 (() => {
   const { h, clear, md, get, post, patch, local, until, ago, toast, run, field, stars, LEVELS, icon, ring, initials, autoGrow } = HK;
   const $ = (id) => document.getElementById(id);
-  const S = { me: null, event: null, cursors: {}, tutorAfter: 0, pending: false, lesson: null, section: 0, offset: 0, unread: 0, seen: 0 };
+  const S = { me: null, event: null, cursors: {}, tutorAfter: 0, pending: false, lesson: null, section: 0, offset: 0, unread: 0, seen: 0, body: null, celebrate: null };
+  const burst = (node, pieces) => { if (HK.burst) HK.burst(node, pieces); };
 
   const TABS = [['home', 'Home'], ['lessons', 'Lessons'], ['ask', 'Ask'], ['team', 'Team'], ['results', 'Results'], ['resources', 'Resources'], ['feedback', 'Feedback']];
   const PHASE_HINTS = {
@@ -160,16 +161,22 @@
     view.appendChild(h('div', { class: 'stack' },
       h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Your lesson plan' }), h('span', { class: 'muted', text: `${done} of ${core.length} core lessons done` })), bar,
         h('p', { class: 'muted', text: 'Ordered for this event and tuned to your level. Optional lessons are review for you; open them any time.' })),
-      h('div', {}, S.me.plan.map((p, i) => h('a', { class: `plan-item ${p.status === 'completed' ? 'done' : p.status === 'in_progress' ? 'active' : ''}`, href: `#lesson/${p.id}` },
-        h('span', { class: 'num' }, p.status === 'completed' ? icon('check') : String(i + 1)),
-        h('span', { class: 'grow' }, h('strong', { text: p.title }), h('br'), h('small', { class: 'muted', text: `${p.minutes} min · ${p.level} · ${p.why}` })),
-        h('span', { class: `badge ${statusBadge[p.status][1]}`, text: statusBadge[p.status][0] }))))));
+      h('div', {}, S.me.plan.map((p, i) => {
+        const item = h('a', { class: `plan-item enter ${p.status === 'completed' ? 'done' : p.status === 'in_progress' ? 'active' : ''}`, href: `#lesson/${p.id}` },
+          h('span', { class: 'num' }, p.status === 'completed' ? icon('check') : String(i + 1)),
+          h('span', { class: 'grow' }, h('strong', { text: p.title }), h('br'), h('small', { class: 'muted', text: `${p.minutes} min · ${p.level} · ${p.why}` }),
+            p.visuals ? h('span', { class: 'plan-tags' }, h('span', { class: 'badge accent' }, icon('spark'), `${p.visuals} interactive`)) : null),
+          h('span', { class: `badge ${statusBadge[p.status][1]}`, text: statusBadge[p.status][0] }));
+        item.style.setProperty('--i', String(i));
+        return item;
+      }))));
   }
 
   async function openLesson(id, section) {
     let data;
     try { data = await get(`/api/modules/${encodeURIComponent(id)}`); } catch (error) { toast(error.message, 'err'); window.location.hash = 'lessons'; return; }
     const first = !S.lesson || S.lesson.module.id !== id;
+    if (first) S.celebrate = null;
     S.lesson = data;
     const resume = section === null ? (data.progress.section || 0) : section;
     S.section = Math.max(0, Math.min(resume, data.module.sections.length - 1));
@@ -193,6 +200,16 @@
     post(`/api/modules/${module.id}/progress`, { section: index }).catch(() => {});
   }
 
+  /* The section's content, kept across re-renders of the same section so interactive visuals keep their state. */
+  function lessonBody(module, section) {
+    const key = `${module.id}/${S.section}`;
+    if (S.body && S.body.key === key) return { node: S.body.node, fresh: false };
+    const node = h('div', { class: 'lesson-body' }, h('h2', { text: section.title }), md(section.body, { visuals: true }));
+    if (S.body && S.body.module === module.id) node.classList.add(S.section > S.body.section ? 'enter-next' : 'enter-prev');
+    S.body = { key, node, module: module.id, section: S.section };
+    return { node, fresh: true };
+  }
+
   function renderLesson() {
     const { module, checkpoints, progress } = S.lesson;
     const section = module.sections[S.section];
@@ -200,20 +217,28 @@
     const furthest = Math.max(progress.section || 0, S.section);
     const passed = module.checkpoints.filter((c) => (checkpoints[c.id] || {}).status === 'passed').length;
     const upcoming = nextLesson(module.id);
+    const body = lessonBody(module, section);
+    const core = S.me.plan.filter((p) => p.recommended);
     const view = clear($('view'));
     view.appendChild(h('div', { class: 'card stack' },
       h('div', { class: 'card-head' },
         h('div', {}, h('a', { href: '#lessons', class: 'row' }, icon('left'), 'All lessons'), h('h1', { text: module.title })),
         h('span', { class: `badge ${passed === module.checkpoints.length && passed ? 'ok' : ''}`, text: `${passed}/${module.checkpoints.length} checkpoints` })),
       h('div', { class: 'stack tight' },
-        h('div', { class: 'segments', 'aria-hidden': 'true' }, module.sections.map((s, i) => h('span', { class: i <= S.section ? 'on' : '' }))),
+        h('div', { class: 'segments', 'aria-hidden': 'true' }, module.sections.map((s, i) => h('span', { class: `${i <= S.section ? 'on' : ''} ${i === S.section && body.fresh ? 'now' : ''}` }))),
         h('small', { class: 'muted', text: `Section ${S.section + 1} of ${module.sections.length}` })),
       S.section === 0 && module.objectives.length ? h('div', { class: 'notice' }, h('strong', { text: 'You will learn to' }),
         h('ul', {}, module.objectives.map((o) => h('li', { text: o })))) : null,
       h('nav', { class: 'lesson-nav', 'aria-label': 'Sections' }, module.sections.map((s, i) =>
-        h('button', { type: 'button', class: i <= furthest ? 'seen' : '', 'aria-current': String(i === S.section), onclick: () => goSection(i), text: `${i + 1}. ${s.title}` }))),
-      h('div', { class: 'lesson-body' }, h('h2', { text: section.title }), md(section.body)),
+        h('button', { type: 'button', class: i <= furthest ? 'seen' : '', 'aria-current': String(i === S.section), onclick: () => goSection(i),
+          title: s.visuals ? 'Has an interactive visual' : null }, `${i + 1}. ${s.title}`, s.visuals ? icon('spark') : null))),
+      body.node,
       module.checkpoints.filter((c) => c.section === section.index).map(checkpoint),
+      S.celebrate === module.id ? h('div', { class: 'complete-banner', id: 'complete-banner', role: 'status' },
+        h('span', { class: 'trophy' }, icon('trophy')),
+        h('div', { class: 'grow' }, h('h2', { text: 'Lesson complete!' }),
+          h('p', { class: 'muted', text: `${core.filter((p) => p.status === 'completed').length} of ${core.length} core lessons done.` })),
+        upcoming ? h('a', { class: 'btn primary', href: `#lesson/${upcoming.id}` }, 'Next lesson', icon('right')) : h('a', { class: 'btn', href: '#lessons', text: 'All lessons' })) : null,
       h('div', { class: 'lesson-footer' },
         h('button', { class: 'btn', type: 'button', disabled: S.section === 0, onclick: () => goSection(S.section - 1) }, icon('left'), 'Previous'),
         h('button', { class: 'btn ghost', type: 'button', onclick: () => sendTutor('explain', '') }, icon('spark'), 'Explain this section'),
@@ -224,8 +249,10 @@
       h('a', { class: 'btn primary', href: `#lesson/${upcoming.id}` }, 'Start next lesson', icon('right'))) : null,
       last ? rateModule(module) : null,
       h('p', { class: 'muted center' }, h('small', {}, 'Tip: use ', h('span', { class: 'kbd', text: '←' }), ' and ', h('span', { class: 'kbd', text: '→' }), ' to move between sections.'))));
-    $('view').focus({ preventScroll: true });
-    window.scrollTo({ top: 0 });
+    if (body.fresh) {  // a new section starts at the top; a refresh (say, after a checkpoint) stays where the learner is
+      $('view').focus({ preventScroll: true });
+      window.scrollTo({ top: 0 });
+    }
   }
 
   document.addEventListener('keydown', (e) => {
@@ -247,7 +274,7 @@
       input = h('textarea', { maxlength: '3000', 'aria-label': c.question, placeholder: 'Answer in your own words' });
     }
     const button = h('button', { class: 'btn primary small', type: 'submit', text: 'Check' });
-    const form = h('form', { class: `checkpoint ${state.status === 'passed' ? 'passed' : ''}` },
+    const form = h('form', { class: `checkpoint ${state.status === 'passed' ? 'passed' : ''}`, 'data-id': c.id },
       h('div', { class: 'row between nowrap' }, h('strong', { text: c.question }), h('span', { class: `badge ${badge[1]}`, text: badge[0] })),
       state.status === 'passed' ? null : input,
       last && last.feedback ? h('p', { class: `notice ${last.status === 'passed' ? 'ok' : 'warn'}`, text: last.feedback }) : null,
@@ -265,11 +292,29 @@
 
   async function refreshLesson() {
     if (!S.lesson) return;
-    S.lesson = await get(`/api/modules/${S.lesson.module.id}`);
+    const id = S.lesson.module.id;
+    const before = S.lesson.checkpoints || {};
+    const data = await get(`/api/modules/${id}`);
+    if (!S.lesson || S.lesson.module.id !== id) return;  // the learner moved on while this was loading
+    S.lesson = data;
+    let completed = false;
+    if (data.progress.status === 'completed') {
+      const item = S.me.plan.find((p) => p.id === id);
+      if (item && item.status !== 'completed') { item.status = 'completed'; completed = true; S.celebrate = id; }
+    }
     renderLesson();
-    if (S.lesson.progress.status === 'completed') {
-      const item = S.me.plan.find((p) => p.id === S.lesson.module.id);
-      if (item && item.status !== 'completed') { item.status = 'completed'; toast(`Lesson complete: ${S.lesson.module.title}`); }
+    for (const [cid, state] of Object.entries(data.checkpoints)) {  // show how each newly graded answer went
+      const old = before[cid] || {};
+      if (state.status === old.status && state.attempts === old.attempts) continue;
+      const form = $('view').querySelector(`.checkpoint[data-id="${cid}"]`);
+      if (!form) continue;
+      if (state.status === 'passed' && old.status !== 'passed') { form.classList.add('just-passed'); burst(form, 18); }
+      else if (state.status === 'failed') form.classList.add('just-failed');
+    }
+    if (completed) {
+      const banner = $('complete-banner');
+      if (banner) { burst(banner, 40); banner.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      toast(`Lesson complete: ${data.module.title}`);
     }
   }
 

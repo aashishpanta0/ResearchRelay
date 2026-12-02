@@ -557,7 +557,7 @@
   async function previewModule(id) {
     const m = await get(`/api/org/modules/${id}`);
     HK.dialog(m.title, h('div', {}, h('p', { class: 'muted', text: `${m.level} · ${m.minutes} min · ${plural(m.checkpoints.length, 'checkpoint')}` }), md(m.summary),
-      m.sections.map((s) => h('div', {}, h('h3', { text: `${s.index}. ${s.title}` }), md(s.body))),
+      m.sections.map((s) => h('div', {}, h('h3', { text: `${s.index}. ${s.title}` }), md(s.body, { visuals: true }))),
       h('h3', { text: 'Checkpoints' }), h('ul', {}, m.checkpoints.map((c) => h('li', {}, h('strong', { text: c.question }), ' ',
         h('small', { class: 'muted', text: c.kind === 'choice' ? `answer: ${c.choices[c.answer]}` : `reference: ${c.reference}` }))))));
   }

@@ -82,19 +82,34 @@ const HK = (() => {
     return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
   }
 
-  function md(source) {
+  /* Interactive lesson visuals register here (hk-visuals.js); md() draws them only when asked to. */
+  const visuals = {};
+
+  function visual(name, json) {
+    let options = null;
+    try { options = JSON.parse(json || '{}'); } catch (error) { options = null; }
+    const make = visuals[name];
+    if (make && options && typeof options === 'object') {
+      try { return make(options); } catch (error) { /* fall through to the notice */ }
+    }
+    return h('p', { class: 'notice warn', text: `The interactive visual “${name}” could not be shown here.` });
+  }
+
+  /* md(text) renders a safe Markdown subset; md(text, { visuals: true }) also draws ```visual blocks (lesson content only). */
+  function md(source, options) {
     const root = h('div', { class: 'md' });
     const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
     let i = 0;
     while (i < lines.length) {
       const line = lines[i];
-      const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)/);
+      const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)\s*(.*)$/);
       if (fence) {
         const body = [];
         i += 1;
         while (i < lines.length && !lines[i].trim().startsWith(fence[1])) { body.push(lines[i]); i += 1; }
         i += 1;
-        root.appendChild(h('pre', {}, h('code', { text: body.join('\n') })));
+        if (fence[2] === 'visual' && options && options.visuals) root.appendChild(visual(fence[3].trim(), body.join('\n')));
+        else root.appendChild(h('pre', {}, h('code', { text: body.join('\n') })));
         continue;
       }
       const heading = line.match(/^(#{1,4})\s+(.*)$/);
@@ -262,9 +277,11 @@ const HK = (() => {
     for (const cls of ['track', 'fill']) {
       const circle = document.createElementNS(SVG, 'circle');
       for (const [k, v] of Object.entries({ cx: 42, cy: 42, r, class: cls })) circle.setAttribute(k, String(v));
-      if (cls === 'fill') {
+      if (cls === 'fill') {  // starts empty and fills, through the stylesheet's transition
         circle.setAttribute('stroke-dasharray', String(length));
-        circle.setAttribute('stroke-dashoffset', String(length * (1 - Math.max(0, Math.min(1, fraction)))));
+        circle.style.strokeDashoffset = String(length);
+        const target = String(length * (1 - Math.max(0, Math.min(1, fraction))));
+        requestAnimationFrame(() => requestAnimationFrame(() => { circle.style.strokeDashoffset = target; }));
       }
       svg.appendChild(circle);
     }
@@ -299,7 +316,7 @@ const HK = (() => {
     return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${mm}:${pad(ss)}`;
   }
 
-  return { api, h, append, clear, md, local, until, ago, toast, run, dialog, copy, field, stars, LEVELS, icon, ring, initials, codeInput, autoGrow, clock,
+  return { api, h, append, clear, md, visuals, local, until, ago, toast, run, dialog, copy, field, stars, LEVELS, icon, ring, initials, codeInput, autoGrow, clock,
     get: (p) => api('GET', p), post: (p, b) => api('POST', p, b || {}), put: (p, b) => api('PUT', p, b), patch: (p, b) => api('PATCH', p, b),
     del: (p) => api('DELETE', p) };
 })();
