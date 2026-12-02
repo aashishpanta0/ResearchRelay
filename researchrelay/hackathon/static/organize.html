@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Organizer console · ResearchRelay</title>
+  <link rel="icon" href="/static/hk/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/hk/hk.css">
+  <script defer src="/static/hk/hk-common.js"></script>
+  <script defer src="/static/hk/hk-qr.js"></script>
+  <script defer src="/static/hk/organize.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="/organize"><svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#24796d"/><path d="M13 35V16h6v4c3-4 6-5 10-4v6c-6-1-10 1-10 6v7z" fill="#fff"/><path d="M29 10h10v10h-4v-4L26 25l-3-3 9-8h-3z" fill="#fff"/></svg><span>ResearchRelay <span class="brand-sub">Organizer</span></span></a>
+  <span class="spacer"></span>
+  <span id="who" class="muted hide-sm"></span>
+  <button id="logout" class="btn small" type="button" hidden>Sign out</button>
+</header>
+
+<main id="main" class="page">
+  <section id="login" class="narrow" hidden>
+    <div class="card stack">
+      <div><p class="eyebrow">Organizer console</p><h1>Sign in</h1></div>
+      <p class="muted">Use the organizer key printed by <code>researchrelay hackathon serve</code> the first time it ran, or create one with
+        <code>researchrelay hackathon organizer add --name "Your name"</code>.</p>
+      <form id="login-form" class="stack">
+        <div class="field"><label for="key">Organizer key</label><input id="key" type="password" autocomplete="current-password" required></div>
+        <button class="btn primary block" type="submit">Sign in</button>
+        <p id="login-error" class="notice err" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <div id="app" class="split" hidden>
+    <nav class="side-nav" aria-label="Console">
+      <button type="button" class="btn primary" id="new-event">New event</button>
+      <div class="section-label">Events</div>
+      <div id="event-list"></div>
+      <div class="section-label">Agent</div>
+      <button type="button" class="nav-item" data-route="library"><span class="grow"><strong>Lesson library</strong><small class="muted">Built-in and your own lessons</small></span></button>
+      <button type="button" class="nav-item" data-route="playbook"><span class="grow"><strong>Teaching playbook</strong><small class="muted">What the agent has learned</small></span></button>
+    </nav>
+    <section id="content" tabindex="-1"></section>
+  </div>
+</main>
+</body>
+</html>
