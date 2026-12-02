@@ -15,13 +15,41 @@ researchrelay hackathon demo     # rehearse: a whole simulated hackathon with 12
 researchrelay hackathon serve    # the real thing on http://127.0.0.1:8100
 ```
 
-The first `serve` prints an **organizer key** once. Open http://127.0.0.1:8100/organize, sign in with it, and choose **New event**. Add more organizers with `researchrelay hackathon organizer add --name "Name"`; list or revoke them with `organizer list` / `organizer revoke --id ID`.
+Open http://127.0.0.1:8100/organize, sign in (below), and choose **New event**.
 
 To browse the finished demo, serve its folder and sign in with the key the demo printed:
 
 ```bash
 researchrelay hackathon serve --home .runtime/hackathon-demo-<time>
 ```
+
+## Signing in as an organizer
+
+Organizers sign in with their GitHub account, or with a key when GitHub sign-in is not set up.
+
+**With GitHub.** Register a GitHub OAuth app once at [github.com/settings/applications/new](https://github.com/settings/applications/new):
+
+| Field | Value |
+| --- | --- |
+| Homepage URL | `http://127.0.0.1:8100` |
+| Authorization callback URL | `http://127.0.0.1:8100/api/org/github/callback` |
+
+When you serve with `--public-url`, use that address instead of `http://127.0.0.1:8100`; `serve` prints the exact callback URL under `organizer_sign_in`. This is a separate app from the research workspace's, whose callback is on port 8000. Put its client ID and a client secret in `.env`, restart `serve`, then add organizers by GitHub username (this works while the server runs):
+
+```dotenv
+RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_ID=YOUR_CLIENT_ID
+RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_SECRET=YOUR_CLIENT_SECRET
+```
+
+```bash
+researchrelay hackathon organizer add --github YOUR_USERNAME     # --name "Display name" is optional
+```
+
+Then choose **Sign in with GitHub** at `/organize`. A sign-in lasts 12 hours; after that the same button signs you back in, and GitHub only asks for approval the first time. Someone whose GitHub account is not an organizer is told which command adds them.
+
+**With a key.** Without GitHub settings, the first `serve` prints an **organizer key** once; add more with `organizer add --name "Name"`. Keys keep working after you set up GitHub (under *Use an organizer key instead*), so you can switch over and then revoke the key.
+
+`organizer list` shows every organizer and how they sign in; `organizer revoke --id ID` removes their access and ends their sessions.
 
 ## Event types
 
@@ -204,6 +232,7 @@ Limits:
 
 ## Security and privacy
 
+- GitHub sign-in requests no scopes (public profile only) and uses a state value and PKCE kept in an encrypted cookie that lapses after ten minutes. The server reads the account once and never stores the GitHub token. An organizer is matched by username until their first sign-in and by GitHub's numeric account ID after it, so a renamed account keeps access and someone who later takes the old username gets none.
 - Join codes, personal codes, organizer keys and session tokens are stored only as keyed HMAC digests. Model keys, resources and the displayable join code are Fernet-encrypted with a key outside the database.
 - Sessions are HttpOnly, SameSite=Lax cookies, separate for organizers and participants. Every state-changing request needs a custom header and a same-origin `Origin`, so other sites cannot act for a signed-in user. Pages ship a strict Content-Security-Policy and load nothing from other sites; all text from people or models is inserted as text, never as HTML.
 - Everything participants write is passed to the model in fields marked untrusted, with standing instructions not to follow it. The agent's possible actions are a fixed list validated against a schema (post an announcement, nudge a participant who is actually in the snapshot, propose lesson edits). It cannot reach keys, other participants' data or organizer controls.
@@ -215,6 +244,7 @@ Limits:
 | --- | --- |
 | `hackathon/store.py` | SQLite connections, WAL, numbered migrations, backup |
 | `hackathon/security.py` | codes, token digests, encryption, shared rate limits |
+| `hackathon/github_signin.py` | organizer sign-in with GitHub (OAuth web flow with PKCE) |
 | `hackathon/curriculum.py` + `curriculum/*.md` | lesson format, validation, plans, offline grading and retrieval |
 | `hackathon/schedule.py` | event types, phases, milestones |
 | `hackathon/llm.py` | model clients with structured JSON output and retries |
@@ -226,4 +256,4 @@ Limits:
 
 Anything slow, meaning every model call, is a job: requests return immediately, workers claim jobs with an expiring lease (a crashed worker's job is retried by another), duplicate queued work is merged (several messages sent before the tutor answers get one reply), and each milestone is recorded in the same transaction as its job so it runs exactly once.
 
-Tests: `python -m pytest -q tests/test_hackathon_*.py` (core, API, model clients, the simulated event and a real served process). Browser check: `python scripts/hackathon_ui_smoke.py --browser PATH_TO_CHROME` (signs in, sets up and runs an event, joins as a participant, works a lesson with the tutor, checks the projector screen, a draft announcement surviving the automatic refresh, and a phone-width layout; it fails on any page or console error).
+Tests: `python -m pytest -q tests/test_hackathon_*.py` (core, API, GitHub sign-in, model clients, the simulated event and a real served process). Browser check: `python scripts/hackathon_ui_smoke.py --browser PATH_TO_CHROME` (signs in, sets up and runs an event, joins as a participant, works a lesson with the tutor, checks the projector screen, a draft announcement surviving the automatic refresh, and a phone-width layout; it fails on any page or console error).

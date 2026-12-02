@@ -60,6 +60,7 @@ def free_port() -> int:
 def test_served_app_starts_prints_the_first_key_and_runs_agents(tmp_path):
     port = free_port()
     env = {k: v for k, v in os.environ.items() if not k.startswith('RESEARCHRELAY_')}
+    env.update(RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_ID='', RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_SECRET='')  # .env must not turn on GitHub sign-in
     process = subprocess.Popen([sys.executable, '-m', 'researchrelay', 'hackathon', 'serve', '--home', str(tmp_path/'h'), '--port', str(port),
                                 '--agent-threads', '2'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                                cwd=Path(__file__).resolve().parents[1])

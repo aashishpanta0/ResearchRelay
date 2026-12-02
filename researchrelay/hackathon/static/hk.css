@@ -35,6 +35,11 @@ code, pre, .mono { font-family: var(--mono); font-size: .9em; }
 .skip { position: absolute; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; z-index: 50; border-radius: 8px; }
 .skip:focus { left: 8px; }
 [hidden] { display: none !important; }
+.setup-note > * + * { margin-top: 10px; }
+.setup-note ol { margin-bottom: 0; padding-left: 1.3em; }
+.setup-note li + li { margin-top: 6px; }
+.setup-note code { overflow-wrap: anywhere; }
+svg.mark { width: 1.15em; height: 1.15em; flex: none; fill: currentColor; }
 svg.icon { width: 1.05em; height: 1.05em; flex: none; vertical-align: -.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------------- layout ---------------- */

@@ -11,9 +11,45 @@
   const now = () => Date.now() / 1000 + S.offset;
 
   /* ---------------- sign-in ---------------- */
+  // GitHub sign-in returns to /organize?signin=CODE when it did not sign anyone in.
+  const SIGNIN_ERRORS = {
+    'not-organizer': (login) => `The GitHub account ${login || 'you used'} is not an organizer on this server. An organizer can add it with: `
+      + `researchrelay hackathon organizer add --github ${login || 'USERNAME'}`,
+    cancelled: () => 'GitHub sign-in was cancelled.',
+    expired: () => 'That sign-in expired or was started in another browser. Try again.',
+    failed: () => "GitHub did not complete the sign-in. Try again; if it keeps failing, check this server's GitHub OAuth app settings.",
+    unavailable: () => "Could not reach GitHub from the server. Check the server's internet connection and try again.",
+    unconfigured: () => 'GitHub sign-in is not set up on this server. Use an organizer key.',
+  };
+  const query = new URLSearchParams(window.location.search);
+  let signinError = SIGNIN_ERRORS[query.get('signin')] ? SIGNIN_ERRORS[query.get('signin')](query.get('login')) : '';
+  if (query.has('signin')) history.replaceState(null, '', window.location.pathname + window.location.hash);
+  let keyChosen = false;
+
+  function showLogin(github, callback) {
+    $('login').hidden = false;
+    $('app').hidden = true;
+    $('github-signin').hidden = !github;
+    $('github-setup').hidden = github;
+    $('github-setup-address').hidden = Boolean(callback);
+    $('github-callback').textContent = callback || 'https://YOUR-ADDRESS/api/org/github/callback';
+    $('login-form').hidden = github && !keyChosen;
+    $('show-key').hidden = keyChosen;
+    if (signinError) {
+      $('login-error').textContent = signinError;
+      $('login-error').hidden = false;
+      signinError = '';
+    }
+    ($('login-form').hidden ? $('github-link') : $('key')).focus();
+  }
+
   async function start() {
+    let github = false, callback = '';
     try {
-      const me = (await get('/api/org/session')).organizer;
+      const session = await get('/api/org/session');
+      github = Boolean(session.github);
+      callback = session.github_callback || '';
+      const me = session.organizer;
       if (!me) throw new Error('signed out');
       S.meta = await get('/api/meta');
       $('who').textContent = me.name;
@@ -23,11 +59,16 @@
       await loadEvents();
       route();
     } catch (error) {
-      $('login').hidden = false;
-      $('app').hidden = true;
-      $('key').focus();
+      showLogin(github, callback);
     }
   }
+
+  $('show-key').addEventListener('click', () => {
+    keyChosen = true;
+    $('login-form').hidden = false;
+    $('show-key').hidden = true;
+    $('key').focus();
+  });
 
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();

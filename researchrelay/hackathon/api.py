@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -26,14 +26,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .curriculum import LEVELS, ModuleError
+from .github_signin import CALLBACK_PATH, LOGIN_PATH, PENDING_SECONDS, GitHubSignIn, SignInError
 from .jobs import Runtime
 from .learning import history as playbook_history, organizer_edit, rollback as playbook_rollback, scopes as playbook_scopes
 from .llm import PROVIDERS
 from .schedule import EVENT_TYPES, PHASE_KINDS, ScheduleError, parse_local, zone
-from .service import Hackathon, HackathonError
+from .service import ORGANIZER_SESSION, Hackathon, HackathonError
 
 STATIC = Path(__file__).parent/'static'
-PARTICIPANT_COOKIE, ORGANIZER_COOKIE = 'hk_p', 'hk_o'
+PARTICIPANT_COOKIE, ORGANIZER_COOKIE, GITHUB_COOKIE = 'hk_p', 'hk_o', 'hk_gh'
 MAX_BODY = 1_000_000
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -242,8 +243,13 @@ def _with_local(view: dict) -> dict:
     return view
 
 
-def create_app(hk: Hackathon, *, agent_threads: int = 4, secure_cookies: bool = False, tick_seconds: float = 5.0) -> FastAPI:
+def create_app(hk: Hackathon, *, agent_threads: int = 4, secure_cookies: bool = False, tick_seconds: float = 5.0,
+               address: str = '', github: GitHubSignIn | None = None) -> FastAPI:
+    """`address` is the origin browsers use (the public URL, or http://host:port on this computer); GitHub
+    sign-in returns there. `github` defaults to the RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_ID/SECRET settings."""
     runtime = Runtime(hk, threads=agent_threads, tick_seconds=tick_seconds)
+    address = (address or hk.public_url).rstrip('/')
+    github = github or GitHubSignIn.from_env(address, hk.box, hk.now)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -256,6 +262,7 @@ def create_app(hk: Hackathon, *, agent_threads: int = 4, secure_cookies: bool = 
     app = FastAPI(title='ResearchRelay Hackathon', lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.hk = hk
     app.state.runtime = runtime
+    app.state.github = github
     app.mount('/static/hk', StaticFiles(directory=STATIC), name='hk-static')
 
     @app.exception_handler(HackathonError)
@@ -466,7 +473,39 @@ def create_app(hk: Hackathon, *, agent_threads: int = 4, secure_cookies: bool = 
     def org_login(body: KeyIn, request: Request):
         person, token = hk.organizer_login(body.key, client(request))
         response = JSONResponse(person)
-        set_cookie(response, ORGANIZER_COOKIE, token, 12*3600)
+        set_cookie(response, ORGANIZER_COOKIE, token, ORGANIZER_SESSION)
+        return response
+
+    @app.get(LOGIN_PATH, include_in_schema=False)
+    def org_github_login(request: Request):
+        if not github.configured:
+            return RedirectResponse('/organize?signin=unconfigured', status_code=303)
+        # Served on this computer, the same server answers to 127.0.0.1 and localhost, but cookies and the
+        # registered callback belong to one of them: start from the address GitHub will return to.
+        if not hk.public_url and request.headers.get('host', '') != urlparse(github.address).netloc:
+            return RedirectResponse(github.address + LOGIN_PATH, status_code=303)
+        url, pending = github.begin()
+        response = RedirectResponse(url, status_code=303)
+        set_cookie(response, GITHUB_COOKIE, pending, PENDING_SECONDS)
+        return response
+
+    @app.get(CALLBACK_PATH, include_in_schema=False)
+    def org_github_callback(request: Request, code: str = '', state: str = '', error: str = ''):
+        request.scope['query_string'] = b''  # keep the one-time code out of access logs
+        target, token, account = '/organize', None, None
+        try:
+            if error:
+                raise SignInError('cancelled')
+            account = github.finish(code, state, request.cookies.get(GITHUB_COOKIE))
+            _, token = hk.organizer_github_login(account)
+        except SignInError as failure:
+            target = f'/organize?signin={failure.code}'
+        except HackathonError:
+            target = '/organize?' + urlencode({'signin': 'not-organizer', 'login': account['login']})
+        response = RedirectResponse(target, status_code=303)
+        response.delete_cookie(GITHUB_COOKIE, path='/')
+        if token:
+            set_cookie(response, ORGANIZER_COOKIE, token, ORGANIZER_SESSION)
         return response
 
     @app.post('/api/org/logout')
@@ -479,7 +518,9 @@ def create_app(hk: Hackathon, *, agent_threads: int = 4, secure_cookies: bool = 
     @app.get('/api/org/session')
     def org_session(request: Request):
         """Whether this browser is signed in, without an error status the console would log."""
-        return {'organizer': hk.session(request.cookies.get(ORGANIZER_COOKIE), 'organizer')}
+        # github_callback lets the sign-in page say how to set GitHub sign-in up when it is not.
+        return {'organizer': hk.session(request.cookies.get(ORGANIZER_COOKIE), 'organizer'), 'github': github.configured,
+                'github_callback': github.redirect_uri if github.address_usable else ''}
 
     @app.get('/api/org/events')
     def org_events(person: dict = Depends(organizer)):
@@ -730,4 +771,4 @@ def app_from_env() -> FastAPI:
     public_url = os.getenv('RESEARCHRELAY_HACKATHON_PUBLIC_URL', '')
     hk = Hackathon(home, public_url=public_url)
     return create_app(hk, agent_threads=int(os.getenv('RESEARCHRELAY_HACKATHON_AGENT_THREADS', '4')),
-                      secure_cookies=public_url.startswith('https://'))
+                      secure_cookies=public_url.startswith('https://'), address=os.getenv('RESEARCHRELAY_HACKATHON_ADDRESS', ''))

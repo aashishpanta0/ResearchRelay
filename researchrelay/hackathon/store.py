@@ -169,6 +169,18 @@ MIGRATIONS = [
     CREATE TABLE rate_hits(key TEXT NOT NULL, window INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(key, window));
     CREATE INDEX rate_hits_window ON rate_hits(window);
     """,
+    # 2: organizers who sign in with GitHub instead of a key (key_hash becomes optional)
+    """
+    CREATE TABLE organizers_v2(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT UNIQUE, github_login TEXT, github_id INTEGER,
+        created_at REAL NOT NULL, last_login REAL, disabled INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO organizers_v2(id, name, key_hash, created_at, last_login, disabled)
+        SELECT id, name, key_hash, created_at, last_login, disabled FROM organizers;
+    DROP TABLE organizers;
+    ALTER TABLE organizers_v2 RENAME TO organizers;
+    CREATE INDEX organizers_github_login ON organizers(github_login COLLATE NOCASE);
+    CREATE INDEX organizers_github_id ON organizers(github_id);
+    """,
 ]
 
 

@@ -33,11 +33,12 @@ def add_commands(commands) -> None:
     home(worker)
     worker.add_argument('--threads', type=int, default=4)
 
-    organizer = actions.add_parser('organizer', help='Manage organizer keys')
+    organizer = actions.add_parser('organizer', help='Manage who can open the organizer console')
     org_actions = organizer.add_subparsers(dest='organizer_action', required=True)
-    add = org_actions.add_parser('add', help='Create an organizer and print their key once')
+    add = org_actions.add_parser('add', help='Add an organizer who signs in with GitHub (--github), or one with a key printed once (--name)')
     home(add)
-    add.add_argument('--name', required=True)
+    add.add_argument('--github', metavar='USERNAME', help='Their GitHub username; they sign in with GitHub and get no key')
+    add.add_argument('--name', help='Display name (defaults to the GitHub username)')
     listing = org_actions.add_parser('list')
     home(listing)
     revoke = org_actions.add_parser('revoke')
@@ -80,7 +81,12 @@ def _run(args, parser, Hackathon):
             return _worker(hk, args.threads)
         if action == 'organizer':
             if args.organizer_action == 'add':
-                organizer_id, key = hk.add_organizer(args.name)
+                if not (args.github or args.name):
+                    parser.error('organizer add needs --github USERNAME (sign in with GitHub) or --name NAME (sign in with a key)')
+                organizer_id, key = hk.add_organizer(args.name or '', github=args.github)
+                if args.github:
+                    return {'organizer': organizer_id, 'github': args.github.strip().removeprefix('@'),
+                            'note': 'Sign in at /organize with "Sign in with GitHub". The server needs RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_ID and _SECRET.'}
                 return {'organizer': organizer_id, 'key': key, 'note': 'Shown once. Sign in at /organize with this key and keep it private.'}
             if args.organizer_action == 'list':
                 return hk.organizers()
@@ -108,23 +114,33 @@ def _serve(args, parser, home: Path, Hackathon):
         parser.error('Serving beyond this computer needs an https:// --public-url (behind a reverse proxy or tunnel), '
                      'or --allow-http on a trusted local network')
     import uvicorn
+    from .github_signin import GitHubSignIn
     hk = Hackathon(home, public_url=args.public_url)
-    first_key = None
+    address = args.public_url.rstrip('/') or f'http://{args.host}:{args.port}'
+    github = GitHubSignIn.from_env(address, hk.box)
+    banner = {'participants': f'{address}/', 'organizers': f'{address}/organize', 'data': str(home)}
+    if github.configured:
+        banner['organizer_sign_in'] = f'GitHub (OAuth app callback URL: {github.redirect_uri})'
+    elif github.requested:
+        banner['organizer_sign_in'] = 'organizer key: GitHub sign-in needs --public-url when serving on all interfaces'
     if not hk.organizers():
-        _, first_key = hk.add_organizer('Organizer')
-    address = args.public_url or f'http://{args.host}:{args.port}'
-    print(json.dumps({'participants': f'{address}/', 'organizers': f'{address}/organize', 'data': str(home),
-                      **({'organizer_key': first_key, 'note': 'First run: this organizer key is shown once. Keep it private.'} if first_key else {})},
-                     indent=2), flush=True)
+        if github.configured:
+            banner['note'] = ('No organizers yet. Add yourself (works while the server runs): '
+                              'researchrelay hackathon organizer add --github YOUR_GITHUB_USERNAME')
+        else:
+            _, banner['organizer_key'] = hk.add_organizer('Organizer')
+            banner['note'] = 'First run: this organizer key is shown once. Keep it private.'
+    print(json.dumps(banner, indent=2), flush=True)
     if args.workers > 1:
         hk.close()
         os.environ.update({'RESEARCHRELAY_HACKATHON_HOME': str(home), 'RESEARCHRELAY_HACKATHON_PUBLIC_URL': args.public_url,
+                           'RESEARCHRELAY_HACKATHON_ADDRESS': address,
                            'RESEARCHRELAY_HACKATHON_AGENT_THREADS': str(args.agent_threads)})
         uvicorn.run('researchrelay.hackathon.api:app_from_env', factory=True, host=args.host, port=args.port, workers=args.workers,
                     proxy_headers=True, log_level='info', access_log=args.access_log)
         return None
     from .api import create_app
-    app = create_app(hk, agent_threads=args.agent_threads, secure_cookies=secure)
+    app = create_app(hk, agent_threads=args.agent_threads, secure_cookies=secure, address=address, github=github)
     # proxy_headers trusts X-Forwarded-For only from 127.0.0.1, where a local tunnel or reverse proxy connects from.
     uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, log_level='info', access_log=args.access_log)
     return None

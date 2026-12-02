@@ -35,6 +35,7 @@ def free_port() -> int:
 
 def start_server(home: Path, port: int, log: Path) -> tuple[subprocess.Popen, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith('RESEARCHRELAY_')}
+    env.update(RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_ID='', RESEARCHRELAY_HACKATHON_GITHUB_CLIENT_SECRET='')  # .env must not turn on GitHub sign-in
     process = subprocess.Popen([sys.executable, '-m', 'researchrelay', 'hackathon', 'serve', '--home', str(home), '--port', str(port),
                                 '--agent-threads', '2'], stdout=subprocess.PIPE, stderr=log.open('w'), text=True, env=env, cwd=ROOT)
     lines = []

@@ -18,6 +18,7 @@ from . import learning
 from . import agent as agent_tasks
 from .building import BuildingMixin
 from .curriculum import LEVELS, Library, Module, plan_for
+from .github_signin import github_username
 from .jobs import enqueue
 from .llm import ModelConfig, PROVIDERS, validate_config
 from .operations import OperationsMixin
@@ -120,17 +121,46 @@ class Hackathon(BuildingMixin, OperationsMixin):
         return job
 
     # ------------------------------------------------------------ organizers and sessions
-    def add_organizer(self, name: str) -> tuple[str, str]:
+    def add_organizer(self, name: str = '', github: str | None = None) -> tuple[str, str | None]:
+        """Add an organizer. With `github` they sign in with that GitHub account and get no key (None)."""
+        organizer_id = new_id('org')
+        if github:
+            try:
+                login = github_username(github)
+            except ValueError as error:
+                raise HackathonError(str(error), 422) from None
+            name = _text(name or login, 'Name', 1, 80)
+            with self.store.tx() as conn:
+                if conn.execute('SELECT 1 FROM organizers WHERE github_login=? COLLATE NOCASE AND disabled=0', (login,)).fetchone():
+                    raise HackathonError(f'{login} is already an organizer', 409)
+                conn.execute('INSERT INTO organizers(id, name, github_login, created_at) VALUES(?,?,?,?)',
+                             (organizer_id, name, login, self.now()))
+            self.log(None, 'system', 'organizer', f'Organizer {name} added (GitHub {login})')
+            return organizer_id, None
         name = _text(name, 'Name', 1, 80)
         key = 'org_' + new_token()
-        organizer_id = new_id('org')
         self.store.execute('INSERT INTO organizers(id, name, key_hash, created_at) VALUES(?,?,?,?)',
                            (organizer_id, name, self.box.digest(key), self.now()))
         self.log(None, 'system', 'organizer', f'Organizer {name} added')
         return organizer_id, key
 
     def organizers(self) -> list[dict]:
-        return self.store.all('SELECT id, name, created_at, last_login, disabled FROM organizers ORDER BY created_at')
+        rows = self.store.all('SELECT id, name, github_login, created_at, last_login, disabled FROM organizers ORDER BY created_at')
+        return [dict(row, sign_in='github' if row['github_login'] else 'key') for row in rows]
+
+    def organizer_github_login(self, account: dict) -> tuple[dict, str]:
+        """Sign in the organizer added with this GitHub account. The first sign-in binds GitHub's numeric
+        account ID, so a later rename still works and someone who takes over the old username does not."""
+        with self.store.tx() as conn:
+            row = conn.execute('SELECT * FROM organizers WHERE github_id=? AND disabled=0', (account['id'],)).fetchone()
+            if not row:
+                row = conn.execute('SELECT * FROM organizers WHERE github_id IS NULL AND github_login=? COLLATE NOCASE AND disabled=0',
+                                   (account['login'],)).fetchone()
+            if not row:
+                raise HackathonError(f'GitHub account {account["login"]} is not an organizer here.', 403)
+            conn.execute('UPDATE organizers SET github_id=?, github_login=?, last_login=? WHERE id=?',
+                         (account['id'], account['login'], self.now(), row['id']))
+        return {'id': row['id'], 'name': row['name']}, self._session('organizer', row['id'], None, ORGANIZER_SESSION)
 
     def revoke_organizer(self, organizer_id: str) -> None:
         with self.store.tx() as conn:

@@ -7,7 +7,7 @@ import pytest
 from researchrelay.hackathon import curriculum, schedule
 from researchrelay.hackathon.jobs import Retry, Scheduler, claim, drain, enqueue, run_one, HANDLERS
 from researchrelay.hackathon.security import SecretBox, allow, normalize_code, random_code
-from researchrelay.hackathon.store import Store
+from researchrelay.hackathon.store import MIGRATIONS, Store
 
 from hackathon_support import Clock, START, at_phase, join, live_event, make_hk
 
@@ -16,7 +16,7 @@ from hackathon_support import Clock, START, at_phase, join, live_event, make_hk
 
 def test_store_migrates_once_and_reopens(tmp_path):
     store = Store(tmp_path/'db.sqlite')
-    assert store.scalar('PRAGMA user_version') == 1
+    assert store.scalar('PRAGMA user_version') == len(MIGRATIONS)
     store.execute("INSERT INTO leases(name, holder, expires_at) VALUES('x','y',1)")
     store.close()
     again = Store(tmp_path/'db.sqlite')
